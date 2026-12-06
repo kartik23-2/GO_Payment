@@ -23,6 +23,7 @@ import (
 	"github.com/kartik/financial-infrastructure/internal/ledger"
 	"github.com/kartik/financial-infrastructure/internal/observability"
 	"github.com/kartik/financial-infrastructure/internal/provider"
+	"github.com/kartik/financial-infrastructure/internal/razorpay"
 	"github.com/kartik/financial-infrastructure/internal/reconciliation"
 	"github.com/kartik/financial-infrastructure/internal/reservations"
 	"github.com/kartik/financial-infrastructure/internal/risk"
@@ -81,6 +82,8 @@ func main() {
 	trSvc := transfers.NewService(apiPool, ledgerPool, trRepo, accRepo, ledgerSvc, resRepo, idemRepo, auditRepo, metrics)
 	provClient := provider.NewClient(cfg.ProviderSimURL)
 	reconSvc := reconciliation.NewService(reconcilerPool, provClient, auditRepo, metrics)
+	rzpClient := razorpay.NewClient(cfg.RazorpayBaseURL, cfg.RazorpayKeyID, cfg.RazorpayKeySecret, cfg.RazorpayWebhookSecret, cfg.RazorpayAllowLive)
+	rzpSvc := razorpay.NewService(apiPool, ledgerPool, rzpClient, accRepo, ledgerSvc, auditRepo)
 
 	e := echo.New()
 	e.Use(middleware.Recover())
@@ -155,6 +158,9 @@ func main() {
 	v1Public := e.Group("/v1")
 	webhookHandler.RegisterRoutes(v1Public)
 
+	rzpHandler := razorpay.NewHandler(rzpSvc)
+	rzpHandler.RegisterPublicRoutes(e, v1Public)
+
 	v1Auth := e.Group("/v1", auth.Middleware(auth.JWTConfig{
 		Secret:   cfg.JWTSecret,
 		Issuer:   cfg.JWTIssuer,
@@ -165,6 +171,7 @@ func main() {
 	transfers.NewHandler(trSvc).RegisterRoutes(v1Auth)
 	risk.NewHandler(apiPool, riskRepo, trSvc, auditRepo).RegisterRoutes(v1Auth)
 	reconciliation.NewHandler(reconSvc).RegisterRoutes(v1Auth)
+	rzpHandler.RegisterProtectedRoutes(v1Auth)
 
 	logger.Info("starting financial API server", "addr", cfg.HTTPAddr)
 	sc := echo.StartConfig{
