@@ -94,6 +94,21 @@ type ProviderEvent struct {
 	ProcessingStatus  string      `json:"processing_status"`
 }
 
+type RazorpayOrder struct {
+	ID                uuid.UUID   `json:"id"`
+	RazorpayOrderID   string      `json:"razorpay_order_id"`
+	RazorpayPaymentID pgtype.Text `json:"razorpay_payment_id"`
+	TargetAccountID   uuid.UUID   `json:"target_account_id"`
+	AmountMinor       int64       `json:"amount_minor"`
+	Currency          string      `json:"currency"`
+	Receipt           string      `json:"receipt"`
+	Status            string      `json:"status"`
+	FundingTransferID pgtype.UUID `json:"funding_transfer_id"`
+	CreatedBy         uuid.UUID   `json:"created_by"`
+	CreatedAt         time.Time   `json:"created_at"`
+	UpdatedAt         time.Time   `json:"updated_at"`
+}
+
 type ReconciliationItem struct {
 	ID                  uuid.UUID   `json:"id"`
 	RunID               uuid.UUID   `json:"run_id"`

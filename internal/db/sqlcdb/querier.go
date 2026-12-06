@@ -21,6 +21,7 @@ type Querier interface {
 	CountRecentTransfersByAccount(ctx context.Context, arg CountRecentTransfersByAccountParams) (int64, error)
 	CountUnbalancedPostedTransfers(ctx context.Context) (int64, error)
 	CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error)
+	CreateRazorpayOrder(ctx context.Context, arg CreateRazorpayOrderParams) (RazorpayOrder, error)
 	CreateReconciliationRun(ctx context.Context, arg CreateReconciliationRunParams) (ReconciliationRun, error)
 	CreateReservation(ctx context.Context, arg CreateReservationParams) (Reservation, error)
 	CreateTransfer(ctx context.Context, arg CreateTransferParams) (Transfer, error)
@@ -32,6 +33,7 @@ type Querier interface {
 	GetIdempotencyKeyForUpdate(ctx context.Context, arg GetIdempotencyKeyForUpdateParams) (IdempotencyKey, error)
 	GetLatestProviderEventForTransfer(ctx context.Context, transferID pgtype.UUID) (ProviderEvent, error)
 	GetPostedRefundSum(ctx context.Context, parentTransferID pgtype.UUID) (int64, error)
+	GetRazorpayOrderByRzpID(ctx context.Context, razorpayOrderID string) (RazorpayOrder, error)
 	GetReconciliationRun(ctx context.Context, id uuid.UUID) (ReconciliationRun, error)
 	GetRiskAssessmentByTransferID(ctx context.Context, transferID uuid.UUID) (RiskAssessment, error)
 	GetSystemAccountByTypeAndCurrency(ctx context.Context, arg GetSystemAccountByTypeAndCurrencyParams) (Account, error)
@@ -51,9 +53,11 @@ type Querier interface {
 	ListPostedTransfersInPeriod(ctx context.Context, arg ListPostedTransfersInPeriodParams) ([]Transfer, error)
 	ListReconciliationItemsByRun(ctx context.Context, runID uuid.UUID) ([]ReconciliationItem, error)
 	LockAccountForUpdate(ctx context.Context, id uuid.UUID) (Account, error)
+	LockRazorpayOrderByRzpID(ctx context.Context, razorpayOrderID string) (RazorpayOrder, error)
 	LockReservationByTransferID(ctx context.Context, transferID uuid.UUID) (Reservation, error)
 	LockTransferByID(ctx context.Context, id uuid.UUID) (Transfer, error)
 	MarkOutboxEventPublished(ctx context.Context, id uuid.UUID) error
+	MarkRazorpayOrderPaid(ctx context.Context, arg MarkRazorpayOrderPaidParams) (RazorpayOrder, error)
 	RecordOutboxPublishError(ctx context.Context, arg RecordOutboxPublishErrorParams) error
 	ReleaseReservation(ctx context.Context, id uuid.UUID) (Reservation, error)
 	TryMarkEventProcessed(ctx context.Context, arg TryMarkEventProcessedParams) (uuid.UUID, error)
