@@ -25,6 +25,11 @@ type Config struct {
 	JWTSecret                 string
 	ProviderWebhookSecret     string
 	ProviderSimURL            string
+	RazorpayKeyID             string
+	RazorpayKeySecret         string
+	RazorpayWebhookSecret     string
+	RazorpayBaseURL           string
+	RazorpayAllowLive         bool
 	IdempotencyRetentionHours int
 	OutboxPollInterval        time.Duration
 	ReconciliationInterval    time.Duration
@@ -52,6 +57,11 @@ func Load() (Config, error) {
 		JWTSecret:                 envOrDefault("JWT_SECRET", "development-only-change-me-32bytes-min"),
 		ProviderWebhookSecret:     envOrDefault("PROVIDER_WEBHOOK_SECRET", "development-provider-secret"),
 		ProviderSimURL:            envOrDefault("PROVIDER_SIM_URL", "http://localhost:8090"),
+		RazorpayKeyID:             os.Getenv("RAZORPAY_KEY_ID"),
+		RazorpayKeySecret:         os.Getenv("RAZORPAY_KEY_SECRET"),
+		RazorpayWebhookSecret:     os.Getenv("RAZORPAY_WEBHOOK_SECRET"),
+		RazorpayBaseURL:           envOrDefault("RAZORPAY_BASE_URL", "https://api.razorpay.com/v1"),
+		RazorpayAllowLive:         envBoolOrDefault("RAZORPAY_ALLOW_LIVE", false),
 		IdempotencyRetentionHours: envIntOrDefault("IDEMPOTENCY_RETENTION_HOURS", 0),
 		OutboxPollInterval:        time.Duration(envIntOrDefault("OUTBOX_POLL_INTERVAL_MS", 250)) * time.Millisecond,
 		ReconciliationInterval:    time.Duration(envIntOrDefault("RECONCILIATION_INTERVAL_SEC", 60)) * time.Second,
