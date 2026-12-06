@@ -188,6 +188,26 @@ Migrations live in [`migrations/`](migrations) (`00001_roles.sql` through `00015
    curl http://localhost:8080/health/ready
    ```
 
+### Testing with Razorpay Test Mode (Sandbox)
+
+1. Generate **Test Mode** API keys (`rzp_test_...`) in the Razorpay Dashboard (`Settings -> API Keys`) and set them in `.env`:
+   ```dotenv
+   RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxxx
+   RAZORPAY_KEY_SECRET=your_test_secret
+   RAZORPAY_WEBHOOK_SECRET=your_webhook_secret
+   RAZORPAY_ALLOW_LIVE=false
+   ```
+   > `RAZORPAY_ALLOW_LIVE=false` blocks any `rzp_live_` key as a safety guard.
+2. Mint a customer JWT (`go run ./scripts/devtoken -roles customer -sub <USER_UUID>`), create an INR account (`POST /v1/accounts`), and create a Razorpay deposit order:
+   ```bash
+   curl -X POST http://localhost:8080/v1/payments/razorpay/orders \
+     -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"target_account_id":"<ACCOUNT_UUID>","amount_minor":50000,"currency":"INR"}'
+   ```
+3. Open `http://localhost:8080/pay/<razorpay_order_id>` in your browser, pay with a Razorpay Test Card or Test UPI (`success@razorpay`), and watch Checkout verify the HMAC-SHA256 signature, fetch authoritative payment status from Razorpay, and atomically post double-entry funding entries (`DEBIT` provider settlement asset, `CREDIT` wallet liability).
+4. Optional webhook testing: point Razorpay Test Mode webhooks (`payment.captured`) via a tunnel (e.g., `ngrok http 8080`) to `POST /v1/webhooks/razorpay`. Concurrent Checkout verification and webhook delivery are idempotent via `SELECT ... FOR UPDATE` on `razorpay_orders`.
+
 ---
 
 ## How to Test
