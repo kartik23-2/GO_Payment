@@ -1,0 +1,25 @@
+# Binaries
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/api
+/worker
+/risk-worker
+/reconciler
+/provider-sim
+
+# Test and coverage
+*.test
+*.out
+coverage.txt
+
+# Environment
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
