@@ -104,105 +104,23 @@ func (s *Service) FundAccount(ctx context.Context, req FundRequest) (FundResult,
 		return FundResult{}, ErrCurrencyMismatch
 	}
 
-	providerAccountID, err := s.ensureProviderSettlementAccount(ctx, currency)
+	providerAccountID, err := s.EnsureProviderSettlementAccount(ctx, currency)
 	if err != nil {
 		return FundResult{}, fmt.Errorf("ensure provider settlement account: %w", err)
 	}
 
 	var result FundResult
 	err = db.WithTx(ctx, s.ledgerPool, func(tx pgx.Tx) error {
-		q := sqlcdb.New(tx)
-
-		// Lock target and provider accounts in deterministic UUID order to prevent deadlocks.
-		if err := lockAccountsOrdered(ctx, q, providerAccountID, req.TargetAccountID); err != nil {
-			return err
-		}
-
-		target, err := q.GetAccountByID(ctx, req.TargetAccountID)
-		if err != nil {
-			return fmt.Errorf("get target account: %w", err)
-		}
-		if target.Status != "active" {
-			return ErrAccountNotActive
-		}
-		if target.Currency != currency {
-			return ErrCurrencyMismatch
-		}
-
-		provRef := req.ProviderReference
-		if provRef == "" {
-			provRef = "fund_" + uuid.NewString()[:12]
-		}
-
-		transferID := uuid.New()
-		transfer, err := q.CreateTransfer(ctx, sqlcdb.CreateTransferParams{
-			ID:                transferID,
-			Kind:              "funding",
-			FromAccountID:     providerAccountID,
-			ToAccountID:       target.ID,
+		var txErr error
+		result, txErr = s.FundAccountInTx(ctx, sqlcdb.New(tx), providerAccountID, FundRequest{
+			TargetAccountID:   req.TargetAccountID,
 			AmountMinor:       req.AmountMinor,
 			Currency:          currency,
-			Status:            "pending",
-			ProviderReference: db.ToPGText(provRef),
-			CreatedBy:         db.UUIDToPG(req.ActorID),
+			ProviderReference: req.ProviderReference,
+			ActorID:           req.ActorID,
+			ActorRole:         req.ActorRole,
 		})
-		if err != nil {
-			return fmt.Errorf("create funding transfer: %w", err)
-		}
-
-		if err := s.PostTransferEntries(ctx, q, transfer.ID, providerAccountID, target.ID, req.AmountMinor); err != nil {
-			return err
-		}
-
-		posted, err := q.UpdateTransferStatus(ctx, sqlcdb.UpdateTransferStatusParams{
-			ID:     transfer.ID,
-			Status: "posted",
-		})
-		if err != nil {
-			return fmt.Errorf("mark funding transfer posted: %w", err)
-		}
-
-		if err := s.audit.Record(ctx, q, "transfer", transfer.ID, "funding.posted", &req.ActorID, req.ActorRole, map[string]any{
-			"target_account_id":  target.ID,
-			"amount_minor":       req.AmountMinor,
-			"currency":           currency,
-			"provider_reference": provRef,
-		}); err != nil {
-			return err
-		}
-
-		outboxPayload, err := json.Marshal(map[string]any{
-			"transfer_id": transfer.ID,
-			"kind":        "funding",
-			"amount":      req.AmountMinor,
-			"currency":    currency,
-		})
-		if err != nil {
-			return err
-		}
-
-		if _, err := q.InsertOutboxEvent(ctx, sqlcdb.InsertOutboxEventParams{
-			ID:            uuid.New(),
-			EventType:     "transfer.posted",
-			AggregateType: "transfer",
-			AggregateID:   transfer.ID,
-			Payload:       outboxPayload,
-		}); err != nil {
-			return fmt.Errorf("insert funding outbox event: %w", err)
-		}
-
-		bal, err := s.DeriveBalanceInTx(ctx, q, target)
-		if err != nil {
-			return err
-		}
-
-		result = FundResult{
-			TransferID: posted.ID,
-			Status:     posted.Status,
-			Balance:    bal,
-			CreatedAt:  posted.CreatedAt,
-		}
-		return nil
+		return txErr
 	})
 	if err != nil {
 		return FundResult{}, err
@@ -211,12 +129,121 @@ func (s *Service) FundAccount(ctx context.Context, req FundRequest) (FundResult,
 	return result, nil
 }
 
+// FundAccountInTx executes the double-entry funding posting inside the caller's ledger transaction.
+func (s *Service) FundAccountInTx(ctx context.Context, q sqlcdb.Querier, providerAccountID uuid.UUID, req FundRequest) (FundResult, error) {
+	if req.AmountMinor <= 0 {
+		return FundResult{}, ErrInvalidAmount
+	}
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if len(currency) != 3 {
+		return FundResult{}, ErrCurrencyMismatch
+	}
+
+	// Lock target and provider accounts in deterministic UUID order to prevent deadlocks.
+	if err := lockAccountsOrdered(ctx, q, providerAccountID, req.TargetAccountID); err != nil {
+		return FundResult{}, err
+	}
+
+	target, err := q.GetAccountByID(ctx, req.TargetAccountID)
+	if err != nil {
+		return FundResult{}, fmt.Errorf("get target account: %w", err)
+	}
+	if target.Status != "active" {
+		return FundResult{}, ErrAccountNotActive
+	}
+	if target.Currency != currency {
+		return FundResult{}, ErrCurrencyMismatch
+	}
+
+	provRef := req.ProviderReference
+	if provRef == "" {
+		provRef = "fund_" + uuid.NewString()[:12]
+	}
+
+	var actorPtr *uuid.UUID
+	var createdByPG = db.UUIDToPG(req.ActorID)
+	if req.ActorID != uuid.Nil {
+		idCopy := req.ActorID
+		actorPtr = &idCopy
+	}
+
+	transferID := uuid.New()
+	transfer, err := q.CreateTransfer(ctx, sqlcdb.CreateTransferParams{
+		ID:                transferID,
+		Kind:              "funding",
+		FromAccountID:     providerAccountID,
+		ToAccountID:       target.ID,
+		AmountMinor:       req.AmountMinor,
+		Currency:          currency,
+		Status:            "pending",
+		ProviderReference: db.ToPGText(provRef),
+		CreatedBy:         createdByPG,
+	})
+	if err != nil {
+		return FundResult{}, fmt.Errorf("create funding transfer: %w", err)
+	}
+
+	if err := s.PostTransferEntries(ctx, q, transfer.ID, providerAccountID, target.ID, req.AmountMinor); err != nil {
+		return FundResult{}, err
+	}
+
+	posted, err := q.UpdateTransferStatus(ctx, sqlcdb.UpdateTransferStatusParams{
+		ID:     transfer.ID,
+		Status: "posted",
+	})
+	if err != nil {
+		return FundResult{}, fmt.Errorf("mark funding transfer posted: %w", err)
+	}
+
+	if err := s.audit.Record(ctx, q, "transfer", transfer.ID, "funding.posted", actorPtr, req.ActorRole, map[string]any{
+		"target_account_id":  target.ID,
+		"amount_minor":       req.AmountMinor,
+		"currency":           currency,
+		"provider_reference": provRef,
+	}); err != nil {
+		return FundResult{}, err
+	}
+
+	outboxPayload, err := json.Marshal(map[string]any{
+		"transfer_id": transfer.ID,
+		"kind":        "funding",
+		"amount":      req.AmountMinor,
+		"currency":    currency,
+	})
+	if err != nil {
+		return FundResult{}, err
+	}
+
+	if _, err := q.InsertOutboxEvent(ctx, sqlcdb.InsertOutboxEventParams{
+		ID:            uuid.New(),
+		EventType:     "transfer.posted",
+		AggregateType: "transfer",
+		AggregateID:   transfer.ID,
+		Payload:       outboxPayload,
+	}); err != nil {
+		return FundResult{}, fmt.Errorf("insert funding outbox event: %w", err)
+	}
+
+	bal, err := s.DeriveBalanceInTx(ctx, q, target)
+	if err != nil {
+		return FundResult{}, err
+	}
+
+	return FundResult{
+		TransferID: posted.ID,
+		Status:     posted.Status,
+		Balance:    bal,
+		CreatedAt:  posted.CreatedAt,
+	}, nil
+}
+
 // CheckInvariants inspects the entire ledger using the read-capable API pool.
 func (s *Service) CheckInvariants(ctx context.Context) (InvariantReport, error) {
 	return s.repo.CheckInvariants(ctx, sqlcdb.New(s.apiPool))
 }
 
-func (s *Service) ensureProviderSettlementAccount(ctx context.Context, currency string) (uuid.UUID, error) {
+// EnsureProviderSettlementAccount finds or provisions the system asset account for a currency.
+func (s *Service) EnsureProviderSettlementAccount(ctx context.Context, currency string) (uuid.UUID, error) {
 	q := sqlcdb.New(s.apiPool)
 	existing, err := q.GetSystemAccountByTypeAndCurrency(ctx, sqlcdb.GetSystemAccountByTypeAndCurrencyParams{
 		AccountType:  "system",
