@@ -20,7 +20,8 @@ GRANT SELECT, INSERT ON provider_events TO api_user;
 GRANT SELECT, INSERT, UPDATE ON reconciliation_runs, reconciliation_items TO api_user;
 
 -- ledger_writer: exclusively authorized to post double-entry ledger records and finalize transfer state
-GRANT SELECT ON accounts TO ledger_writer;
+-- Note: PostgreSQL SELECT ... FOR UPDATE on accounts requires UPDATE privilege in addition to SELECT.
+GRANT SELECT, UPDATE ON accounts TO ledger_writer;
 GRANT SELECT, INSERT, UPDATE ON transfers TO ledger_writer;
 GRANT SELECT, INSERT ON ledger_entries TO ledger_writer;
 GRANT SELECT, INSERT, UPDATE ON reservations TO ledger_writer;
