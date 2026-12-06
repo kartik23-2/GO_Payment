@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -65,6 +66,9 @@ func (h *WebhookHandler) HandleWebhook(c *echo.Context) error {
 	var payload WebhookPayload
 	if err := json.Unmarshal(rawBody, &payload); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid webhook JSON payload")
+	}
+	if payload.TransferID == uuid.Nil {
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, "transfer_id is required")
 	}
 	if payload.EventID == "" {
 		payload.EventID = eventID
