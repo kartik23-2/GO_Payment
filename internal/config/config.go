@@ -1,9 +1,11 @@
 package config
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -36,8 +38,9 @@ type Config struct {
 	LogLevel                  string
 }
 
-// Load reads configuration from environment variables with safe development defaults.
+// Load reads configuration from environment variables (and optional local .env file) with safe development defaults.
 func Load() (Config, error) {
+	loadDotEnv(".env")
 	dbURL := envOrDefault("DATABASE_URL", "postgres://postgres:postgres@localhost:5434/finance?sslmode=disable")
 
 	cfg := Config{
@@ -104,4 +107,34 @@ func envBoolOrDefault(key string, fallback bool) bool {
 		return fallback
 	}
 	return parsed
+}
+
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key := strings.TrimSpace(k)
+		if key == "" {
+			continue
+		}
+		if _, exists := os.LookupEnv(key); exists {
+			continue
+		}
+		val := strings.TrimSpace(v)
+		val = strings.Trim(val, `"'`)
+		_ = os.Setenv(key, val)
+	}
 }
